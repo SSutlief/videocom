@@ -1,0 +1,16 @@
+[Unit]
+Description=VideoCall Kiosk Backend
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{USER}}
+WorkingDirectory={{HOME}}/videocom
+ExecStart={{HOME}}/videocom/venv/bin/python server.py
+Restart=always
+RestartSec=5
+Environment=FLASK_ENV=production
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,21 @@
+{
+  "jitsi_room": "YourUniqueRoomName",
+  "jitsi_domain": "meet.jit.si",
+  "pushover_app_token": "YOUR_PUSHOVER_APP_TOKEN",
+  "call_token": "CHANGE_THIS_TO_A_RANDOM_SECRET",
+  "contacts": {
+    "person1": {
+      "pushover_user_key": "THEIR_PUSHOVER_USER_KEY",
+      "button_key": "F1",
+      "label": "Person 1"
+    },
+    "person2": {
+      "pushover_user_key": "THEIR_PUSHOVER_USER_KEY",
+      "button_key": "F2",
+      "label": "Person 2"
+    }
+  },
+  "allowed_callers": ["Person 1", "Person 2"],
+  "display_name": "Mom",
+  "ring_duration_seconds": 30
+}
