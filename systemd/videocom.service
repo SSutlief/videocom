@@ -5,9 +5,9 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User={{USER}}
-WorkingDirectory={{HOME}}/videocom
-ExecStart={{HOME}}/videocom/venv/bin/python server.py
+User=pi
+WorkingDirectory=/home/pi/videocom
+ExecStart=/home/pi/videocom/venv/bin/python server.py
 Restart=always
 RestartSec=5
 Environment=FLASK_ENV=production

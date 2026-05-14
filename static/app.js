@@ -1,18 +1,17 @@
 let config = null;
-let jitsiApi = null;
-let state = "clock"; // clock, calling, incall, ringing
+let state = "clock"; // clock, ringing
 let pollInterval = null;
+let ringAudioCtx = null;
+let ringInterval = null;
 
 const screens = {
     clock: document.getElementById("clock-screen"),
-    calling: document.getElementById("calling-screen"),
-    incall: document.getElementById("call-screen"),
     ringing: document.getElementById("ringing-screen"),
 };
 
 function showScreen(name) {
     Object.values(screens).forEach((s) => s.classList.remove("active"));
-    screens[name].classList.add("active");
+    if (screens[name]) screens[name].classList.add("active");
     state = name;
 }
 
@@ -37,95 +36,6 @@ function updateClock() {
 setInterval(updateClock, 1000);
 updateClock();
 
-// --- Jitsi ---
-
-function startCall() {
-    if (jitsiApi) {
-        jitsiApi.dispose();
-        jitsiApi = null;
-    }
-
-    const container = document.getElementById("jitsi-container");
-    container.innerHTML = "";
-
-    jitsiApi = new JitsiMeetExternalAPI(config.jitsi_domain, {
-        roomName: config.jitsi_room,
-        parentNode: container,
-        width: "100%",
-        height: "100%",
-        userInfo: {
-            displayName: config.display_name,
-        },
-        configOverwrite: {
-            startWithAudioMuted: false,
-            startWithVideoMuted: false,
-            prejoinPageEnabled: false,
-            prejoinConfig: { enabled: false },
-            disableDeepLinking: true,
-            toolbarButtons: [],
-            hideConferenceSubject: true,
-            hideConferenceTimer: true,
-            disableInviteFunctions: true,
-            notifications: [],
-            disableThirdPartyRequests: true,
-            resolution: 480,
-            constraints: {
-                video: {
-                    height: { ideal: 480, max: 480 },
-                    width: { ideal: 640, max: 640 },
-                },
-            },
-        },
-        interfaceConfigOverwrite: {
-            TOOLBAR_BUTTONS: [],
-            SHOW_JITSI_WATERMARK: false,
-            FILM_STRIP_MAX_HEIGHT: 0,
-            DISABLE_JOIN_LEAVE_NOTIFICATIONS: true,
-            MOBILE_APP_PROMO: false,
-        },
-    });
-
-    jitsiApi.addEventListener("videoConferenceJoined", () => {
-        showScreen("incall");
-        stopPolling();
-    });
-
-    jitsiApi.addEventListener("authRequired", () => {
-        document.getElementById("calling-text").textContent = "Login required - needs setup";
-    });
-
-    jitsiApi.addEventListener("errorOccurred", (e) => {
-        document.getElementById("calling-text").textContent = "Error: " + JSON.stringify(e);
-    });
-
-    jitsiApi.addEventListener("videoConferenceLeft", () => {
-        endCall();
-    });
-
-    jitsiApi.addEventListener("participantLeft", () => {
-        setTimeout(() => {
-            if (jitsiApi) {
-                const participants = jitsiApi.getNumberOfParticipants();
-                if (participants <= 1) {
-                    endCall();
-                }
-            }
-        }, 2000);
-    });
-}
-
-function endCall() {
-    if (jitsiApi) {
-        try {
-            jitsiApi.dispose();
-        } catch (e) {}
-        jitsiApi = null;
-    }
-    document.getElementById("jitsi-container").innerHTML = "";
-    showScreen("clock");
-    startPolling();
-}
-
 // --- Incoming Call Polling ---
 
 function startPolling() {
@@ -149,9 +59,7 @@ async function checkIncoming() {
         if (data.active) {
             showRinging(data.caller);
         }
-    } catch (e) {
-        // Network hiccup, ignore
-    }
+    } catch (e) {}
 }
 
 function showRinging(caller) {
@@ -159,14 +67,56 @@ function showRinging(caller) {
     document.getElementById("ringing-text").textContent =
         caller ? `${caller} is calling!` : "Incoming Call!";
     showScreen("ringing");
+    startRinging();
 
     setTimeout(() => {
         if (state === "ringing") {
+            stopRinging();
             clearIncoming();
             showScreen("clock");
             startPolling();
         }
     }, (config.ring_duration_seconds || 30) * 1000);
+}
+
+function startRinging() {
+    stopRinging();
+    ringAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+    function playRingBurst() {
+        const now = ringAudioCtx.currentTime;
+        const osc1 = ringAudioCtx.createOscillator();
+        const osc2 = ringAudioCtx.createOscillator();
+        const gain = ringAudioCtx.createGain();
+        osc1.frequency.value = 440;
+        osc2.frequency.value = 480;
+        osc1.connect(gain);
+        osc2.connect(gain);
+        gain.connect(ringAudioCtx.destination);
+        gain.gain.setValueAtTime(0.3, now);
+        gain.gain.setValueAtTime(0.3, now + 0.4);
+        gain.gain.setValueAtTime(0, now + 0.4);
+        gain.gain.setValueAtTime(0.3, now + 0.6);
+        gain.gain.setValueAtTime(0, now + 1.0);
+        osc1.start(now);
+        osc2.start(now);
+        osc1.stop(now + 1.0);
+        osc2.stop(now + 1.0);
+    }
+
+    playRingBurst();
+    ringInterval = setInterval(playRingBurst, 2000);
+}
+
+function stopRinging() {
+    if (ringInterval) {
+        clearInterval(ringInterval);
+        ringInterval = null;
+    }
+    if (ringAudioCtx) {
+        ringAudioCtx.close();
+        ringAudioCtx = null;
+    }
 }
 
 async function clearIncoming() {
@@ -188,9 +138,8 @@ function findContactByKey(key) {
 
 async function initiateCall(contact) {
     stopPolling();
-    document.getElementById("calling-who").textContent = contact.label;
-    showScreen("incall");
 
+    // Send notification
     try {
         await fetch("/api/notify", {
             method: "POST",
@@ -201,7 +150,44 @@ async function initiateCall(contact) {
         console.error("Notification failed:", e);
     }
 
-    startCall();
+    // Schedule Enter keypress to auto-click "Join Meeting" after page loads
+    try {
+        await fetch("/api/auto-join", { method: "POST" });
+    } catch (e) {}
+
+    // Navigate directly to Jitsi (first-party, cookies work)
+    const jitsiUrl =
+        `https://${config.jitsi_domain}/${config.jitsi_room}` +
+        `#config.prejoinPageEnabled=false` +
+        `&config.filmstrip.disabled=true` +
+        `&config.toolbarButtons=[]` +
+        `&config.hideConferenceSubject=true` +
+        `&config.hideConferenceTimer=true` +
+        `&config.disableInviteFunctions=true` +
+        `&config.notifications=[]` +
+        `&config.disableThirdPartyRequests=true` +
+        `&userInfo.displayName="${encodeURIComponent(config.display_name)}"`;
+    window.location.href = jitsiUrl;
+}
+
+async function answerIncoming() {
+    stopRinging();
+    clearIncoming();
+    try {
+        await fetch("/api/auto-join", { method: "POST" });
+    } catch (e) {}
+    const jitsiUrl =
+        `https://${config.jitsi_domain}/${config.jitsi_room}` +
+        `#config.prejoinPageEnabled=false` +
+        `&config.filmstrip.disabled=true` +
+        `&config.toolbarButtons=[]` +
+        `&config.hideConferenceSubject=true` +
+        `&config.hideConferenceTimer=true` +
+        `&config.disableInviteFunctions=true` +
+        `&config.notifications=[]` +
+        `&config.disableThirdPartyRequests=true` +
+        `&userInfo.displayName="${encodeURIComponent(config.display_name)}"`;
+    window.location.href = jitsiUrl;
 }
 
 document.addEventListener("keydown", (e) => {
@@ -215,15 +201,8 @@ document.addEventListener("keydown", (e) => {
             }
             break;
         }
-        case "calling":
-            endCall();
-            break;
-        case "incall":
-            endCall();
-            break;
         case "ringing":
-            clearIncoming();
-            startCall();
+            answerIncoming();
             break;
     }
 });

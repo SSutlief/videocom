@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Jitsi Auto Login",
+  "version": "1.2",
+  "description": "Auto-clicks buttons on Jitsi for kiosk use",
+  "host_permissions": ["https://meet.jit.si/*"],
+  "permissions": ["activeTab"],
+  "content_scripts": [
+    {
+      "matches": ["https://meet.jit.si/*"],
+      "js": ["autologin.js"],
+      "run_at": "document_end",
+      "all_frames": true,
+      "world": "MAIN"
+    }
+  ]
+}

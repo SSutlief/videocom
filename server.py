@@ -1,6 +1,9 @@
 import json
 import time
 import secrets
+import subprocess
+import threading
+import os
 from pathlib import Path
 from flask import Flask, render_template, jsonify, request, abort
 import requests as http_requests
@@ -100,6 +103,20 @@ def clear_incoming():
     incoming_call["active"] = False
     incoming_call["caller"] = None
     return jsonify({"status": "cleared"})
+
+
+@app.route("/api/auto-join", methods=["POST"])
+def auto_join():
+    """Simulates Enter to click Join Meeting. Chrome extension handles Log-in."""
+    def press_enter():
+        env = os.environ.copy()
+        env["WAYLAND_DISPLAY"] = "wayland-0"
+        env["XDG_RUNTIME_DIR"] = f"/run/user/{os.getuid()}"
+        time.sleep(12)
+        subprocess.run(["wtype", "-k", "Return"], env=env)
+
+    threading.Thread(target=press_enter, daemon=True).start()
+    return jsonify({"status": "scheduled"})
 
 
 @app.route("/api/config")
